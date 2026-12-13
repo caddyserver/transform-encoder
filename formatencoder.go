@@ -33,7 +33,7 @@ func init() {
 const (
 	// commonLogFormat is the common log format. https://en.wikipedia.org/wiki/Common_Log_Format
 	commonLogEmptyValue = "-"
-	commonLogFormat     = `{request>client_ip} ` + commonLogEmptyValue + ` {user_id} [{ts}] "{request>method} {request>uri} {request>proto}" {status} {size}`
+	commonLogFormat     = `{request>client_ip:request>remote_ip} ` + commonLogEmptyValue + ` {user_id} [{ts}] "{request>method} {request>uri} {request>proto}" {status} {size}`
 	commonLogTimeFormat = "02/Jan/2006:15:04:05 -0700"
 
 	commonLogFormatShortcut = `{common_log}`
@@ -122,7 +122,7 @@ func (se TransformEncoder) EncodeEntry(ent zapcore.Entry, fields []zapcore.Field
 		if strings.Contains(key, ":") {
 			for _, slice := range strings.Split(key, ":") {
 				val, found := getValue(buf, slice, se.UnescapeStrings)
-				if found {
+				if found && !isEmpty(val) {
 					return val, found
 				}
 			}
@@ -144,6 +144,17 @@ func (se TransformEncoder) EncodeEntry(ent zapcore.Entry, fields []zapcore.Field
 		buf.AppendByte('\n')
 	}
 	return buf, err
+}
+
+func isEmpty(val interface{}) bool {
+	switch v := val.(type) {
+	case []byte:
+		return len(v) == 0
+	case string:
+		return len(v) == 0
+	default:
+		return val == nil
+	}
 }
 
 func getValue(buf *buffer.Buffer, key string, unescapeStrings bool) (interface{}, bool) {
