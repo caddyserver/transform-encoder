@@ -60,6 +60,50 @@ func TestEncodeEntry(t *testing.T) {
 			},
 			expectedLogString: "lob\nlaw john\ndoe\n",
 		},
+		{
+			name: "encode entry: client_ip preferred over remote_ip",
+			se: TransformEncoder{
+				Encoder:  new(logging.JSONEncoder),
+				Template: "{request>client_ip:request>remote_ip}",
+			},
+			fields: []zapcore.Field{
+				zap.Object("request", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					enc.AddString("client_ip", "203.0.113.10")
+					enc.AddString("remote_ip", "10.0.0.1")
+					return nil
+				})),
+			},
+			expectedLogString: "203.0.113.10\n",
+		},
+		{
+			name: "encode entry: fallback to remote_ip when client_ip absent",
+			se: TransformEncoder{
+				Encoder:  new(logging.JSONEncoder),
+				Template: "{request>client_ip:request>remote_ip}",
+			},
+			fields: []zapcore.Field{
+				zap.Object("request", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					enc.AddString("remote_ip", "10.0.0.1")
+					return nil
+				})),
+			},
+			expectedLogString: "10.0.0.1\n",
+		},
+		{
+			name: "encode entry: fallback to remote_ip when client_ip empty",
+			se: TransformEncoder{
+				Encoder:  new(logging.JSONEncoder),
+				Template: "{request>client_ip:request>remote_ip}",
+			},
+			fields: []zapcore.Field{
+				zap.Object("request", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					enc.AddString("client_ip", "")
+					enc.AddString("remote_ip", "10.0.0.1")
+					return nil
+				})),
+			},
+			expectedLogString: "10.0.0.1\n",
+		},
 	}
 
 	for _, tt := range tests {
