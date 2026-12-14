@@ -15,6 +15,7 @@
 package transformencoder
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/caddyserver/caddy/v2"
@@ -313,6 +314,83 @@ func TestEncodeEntry(t *testing.T) {
 			},
 			expectedLogString: `say \"hi\"\nbye` + "\n",
 		},
+		{
+			name: "encode entry: escaped colon in key name (HTTP/2 pseudo-header)",
+			se: TransformEncoder{
+				Template: `{request>headers>\:authority>[0]}`,
+			},
+			fields: []zapcore.Field{
+				zap.Object("request", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					return enc.AddObject("headers", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+						return enc.AddArray(":authority", zapcore.ArrayMarshalerFunc(func(arr zapcore.ArrayEncoder) error {
+							arr.AppendString("example.com")
+							return nil
+						}))
+					}))
+				})),
+			},
+			expectedLogString: "example.com\n",
+		},
+		{
+			name: "encode entry: escaped colon with fallback chain",
+			se: TransformEncoder{
+				Template: `{request>headers>\:authority>[0]:request>host}`,
+			},
+			fields: []zapcore.Field{
+				zap.Object("request", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					enc.AddString("host", "fallback.example.com")
+					return nil
+				})),
+			},
+			expectedLogString: "fallback.example.com\n",
+		},
+		{
+			name: "encode entry: escaped greater-than in key name",
+			se: TransformEncoder{
+				Template: `{a\>b>c}`,
+			},
+			fields: []zapcore.Field{
+				zap.Object("a>b", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					enc.AddString("c", "nested")
+					return nil
+				})),
+			},
+			expectedLogString: "nested\n",
+		},
+		{
+			name: "encode entry: escaped colon and greater-than in fallback chain",
+			se: TransformEncoder{
+				Template: `{a\:b\>c:d\>e\:f}`,
+			},
+			fields: []zapcore.Field{
+				zap.String("d>e:f", "second"),
+			},
+			expectedLogString: "second\n",
+		},
+		{
+			name: "encode entry: escaped backslash before separator",
+			se: TransformEncoder{
+				Template: `{a\\:b} {c\\>d}`,
+			},
+			fields: []zapcore.Field{
+				zap.String(`a\`, "backslash-key"),
+				zap.Object(`c\`, zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					enc.AddString("d", "nested-under-backslash")
+					return nil
+				})),
+			},
+			expectedLogString: "backslash-key nested-under-backslash\n",
+		},
+		{
+			name: "encode entry: backslash before non-special character preserved",
+			se: TransformEncoder{
+				Template: `{a\b}`,
+			},
+			fields: []zapcore.Field{
+				zap.String(`a\b`, "literal"),
+			},
+			expectedLogString: "literal\n",
+		},
 	}
 
 	for _, tt := range tests {
@@ -414,6 +492,60 @@ func TestGetValueParseStringFallback(t *testing.T) {
 		}
 		if got, want := str, "a\nb"; got != want {
 			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+}
+
+func TestKeyParsing(t *testing.T) {
+	t.Run("nextFallback", func(t *testing.T) {
+		tests := []struct {
+			input string
+			want  []string
+		}{
+			{input: "a", want: []string{"a"}},
+			{input: "a:b:c", want: []string{"a", "b", "c"}},
+			{input: `a\:b`, want: []string{`a\:b`}},
+			{input: `a\:b:c\:d`, want: []string{`a\:b`, `c\:d`}},
+			{input: `a\\:b`, want: []string{`a\\`, "b"}},
+			{input: `a\\\:b`, want: []string{`a\\\:b`}},
+			{input: `a\>b:c`, want: []string{`a\>b`, "c"}},
+			{input: `a\`, want: []string{`a\`}},
+			{input: ":", want: []string{"", ""}},
+		}
+		for _, tt := range tests {
+			var got []string
+			head, rest, hasMore := nextFallback(tt.input)
+			for {
+				got = append(got, head)
+				if !hasMore {
+					break
+				}
+				head, rest, hasMore = nextFallback(rest)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("nextFallback(%q) = %#v, want %#v", tt.input, got, tt.want)
+			}
+		}
+	})
+
+	t.Run("parsePath", func(t *testing.T) {
+		tests := []struct {
+			input string
+			want  []string
+		}{
+			{input: "a>b>c", want: []string{"a", "b", "c"}},
+			{input: `request>headers>\:authority>[0]`, want: []string{"request", "headers", ":authority", "[0]"}},
+			{input: `a\>b>c`, want: []string{"a>b", "c"}},
+			{input: `a\\>b`, want: []string{`a\`, "b"}},
+			{input: `a\\\>b`, want: []string{`a\>b`}},
+			{input: `a\\\:b`, want: []string{`a\:b`}},
+			{input: `a\b`, want: []string{`a\b`}},
+			{input: `a\`, want: []string{`a\`}},
+		}
+		for _, tt := range tests {
+			if got := parsePath(tt.input); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("parsePath(%q) = %#v, want %#v", tt.input, got, tt.want)
+			}
 		}
 	})
 }

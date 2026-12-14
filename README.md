@@ -47,6 +47,13 @@ The syntax of `template` is defined by the package [github.com/buger/jsonparser]
 Objects are traversed using the key name. Arrays can be traversed by using the format `[index]`, as in `[0]`. For
 example, to get the first element in the `User-Agent` array, the template is `{request>headers>User-Agent>[0]}`.
 
+If a JSON key name contains literal `:`, `>`, or `\` characters (for example, HTTP/2 pseudo-headers such as `:authority`),
+escape them with a leading backslash (`\:`, `\>`, `\\`):
+
+```caddyfile
+format transform `{request>headers>\:authority>[0]:request>host}`
+```
+
 ## Examples
 
 ### Apache Common Log Format Example

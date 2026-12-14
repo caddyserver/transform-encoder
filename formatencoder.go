@@ -49,6 +49,8 @@ type TransformEncoder struct {
 	// `{}` and reference fields from the underlying JSON log entry using `>`
 	// for nested object/array traversal (e.g., `{request>headers>User-Agent>[0]}`)
 	// and `:` for fallback chains (e.g., `{request>client_ip:request>remote_ip}`).
+	// Literal `:`, `>`, and `\` characters in key names can be escaped with a
+	// leading backslash (`\:`, `\>`, `\\`).
 	// The special value `{common_log}` expands to the Apache Common Log Format.
 	Template string `json:"template,omitempty"`
 
@@ -115,18 +117,20 @@ func (se TransformEncoder) EncodeEntry(ent zapcore.Entry, fields []zapcore.Field
 		return buf, err
 	}
 	repl.Map(func(key string) (interface{}, bool) {
-		if strings.Contains(key, ":") {
-			for _, slice := range strings.Split(key, ":") {
-				val, found := getValue(buf, slice, se.UnescapeStrings)
-				if found && !isEmpty(val) {
-					return val, found
-				}
-			}
-			// No match found.
-			return nil, false
+		head, rest, hasMore := nextFallback(key)
+		if !hasMore {
+			return getValue(buf, head, se.UnescapeStrings)
 		}
-
-		return getValue(buf, key, se.UnescapeStrings)
+		for {
+			val, found := getValue(buf, head, se.UnescapeStrings)
+			if found && !isEmpty(val) {
+				return val, found
+			}
+			if !hasMore {
+				return nil, false
+			}
+			head, rest, hasMore = nextFallback(rest)
+		}
 	})
 
 	out := repl.ReplaceAll(se.Template, se.Placeholder)
@@ -153,7 +157,7 @@ func isEmpty(val interface{}) bool {
 }
 
 func getValue(buf *buffer.Buffer, key string, unescapeStrings bool) (interface{}, bool) {
-	path := strings.Split(key, ">")
+	path := parsePath(key)
 	value, dataType, _, err := jsonparser.Get(buf.Bytes(), path...)
 	if err != nil {
 		return nil, false
@@ -176,6 +180,47 @@ func getValue(buf *buffer.Buffer, key string, unescapeStrings bool) (interface{}
 	default:
 		return nil, false
 	}
+}
+
+func nextFallback(s string) (head, rest string, hasMore bool) {
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) && isEscapableKeyChar(s[i+1]) {
+			i++
+			continue
+		}
+		if s[i] == ':' {
+			return s[:i], s[i+1:], true
+		}
+	}
+	return s, "", false
+}
+
+func parsePath(key string) []string {
+	if !strings.ContainsRune(key, '\\') {
+		return strings.Split(key, ">")
+	}
+
+	var path []string
+	var seg strings.Builder
+	for i := 0; i < len(key); i++ {
+		if key[i] == '\\' && i+1 < len(key) && isEscapableKeyChar(key[i+1]) {
+			seg.WriteByte(key[i+1])
+			i++
+			continue
+		}
+		if key[i] == '>' {
+			path = append(path, seg.String())
+			seg.Reset()
+			continue
+		}
+		seg.WriteByte(key[i])
+	}
+	path = append(path, seg.String())
+	return path
+}
+
+func isEscapableKeyChar(c byte) bool {
+	return c == ':' || c == '>' || c == '\\'
 }
 
 var _ caddy.Module = (*TransformEncoder)(nil)
