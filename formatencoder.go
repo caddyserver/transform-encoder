@@ -63,12 +63,12 @@ func (TransformEncoder) CaddyModule() caddy.ModuleInfo {
 // Provision sets up the encoder.
 func (se *TransformEncoder) Provision(ctx caddy.Context) error {
 	if se.Template == "" {
-		return fmt.Errorf("missing template for formatted log encoder")
+		return fmt.Errorf("missing template for transform log encoder")
 	}
 	if se.Template == commonLogFormatShortcut {
 		se.Template = commonLogFormat
 	}
-	if se.Template == commonLogFormat {
+	if se.Template == commonLogFormat && se.TimeFormat == "" {
 		se.TimeFormat = commonLogTimeFormat
 	}
 	if se.Placeholder == "" {

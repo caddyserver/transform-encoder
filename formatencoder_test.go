@@ -32,6 +32,90 @@ func TestModuleRegistration(t *testing.T) {
 	}
 }
 
+func TestProvision(t *testing.T) {
+	tests := []struct {
+		name            string
+		se              TransformEncoder
+		wantErr         bool
+		wantTemplate    string
+		wantTimeFormat  string
+		wantPlaceholder string
+	}{
+		{
+			name:    "missing template returns error",
+			se:      TransformEncoder{},
+			wantErr: true,
+		},
+		{
+			name: "common_log shortcut sets defaults",
+			se: TransformEncoder{
+				Template: commonLogFormatShortcut,
+			},
+			wantTemplate:    commonLogFormat,
+			wantTimeFormat:  commonLogTimeFormat,
+			wantPlaceholder: commonLogEmptyValue,
+		},
+		{
+			name: "common_log shortcut preserves custom time_format",
+			se: TransformEncoder{
+				Template: commonLogFormatShortcut,
+				LogEncoderConfig: logging.LogEncoderConfig{
+					TimeFormat: "iso8601",
+				},
+			},
+			wantTemplate:    commonLogFormat,
+			wantTimeFormat:  "iso8601",
+			wantPlaceholder: commonLogEmptyValue,
+		},
+		{
+			name: "commonLogFormat preserves custom time_format",
+			se: TransformEncoder{
+				Template: commonLogFormat,
+				LogEncoderConfig: logging.LogEncoderConfig{
+					TimeFormat: "wall_milli",
+				},
+			},
+			wantTemplate:    commonLogFormat,
+			wantTimeFormat:  "wall_milli",
+			wantPlaceholder: commonLogEmptyValue,
+		},
+		{
+			name: "custom template preserves custom placeholder and empty time_format",
+			se: TransformEncoder{
+				Template:    "{msg}",
+				Placeholder: "|",
+			},
+			wantTemplate:    "{msg}",
+			wantTimeFormat:  "",
+			wantPlaceholder: "|",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.se.Provision(caddy.Context{})
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("TransformEncoder.Provision() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if tt.se.Template != tt.wantTemplate {
+				t.Fatalf("Template = %q, want %q", tt.se.Template, tt.wantTemplate)
+			}
+			if tt.se.TimeFormat != tt.wantTimeFormat {
+				t.Fatalf("TimeFormat = %q, want %q", tt.se.TimeFormat, tt.wantTimeFormat)
+			}
+			if tt.se.Placeholder != tt.wantPlaceholder {
+				t.Fatalf("Placeholder = %q, want %q", tt.se.Placeholder, tt.wantPlaceholder)
+			}
+			if tt.se.Encoder == nil {
+				t.Fatalf("expected Encoder to be initialized")
+			}
+		})
+	}
+}
+
 func TestEncodeEntry(t *testing.T) {
 	tests := []struct {
 		name              string
