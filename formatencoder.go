@@ -165,7 +165,10 @@ func getValue(buf *buffer.Buffer, key string, unescapeStrings bool) (interface{}
 		if !unescapeStrings {
 			return value, true
 		}
-		str, _ := jsonparser.ParseString(value)
+		str, err := jsonparser.ParseString(value)
+		if err != nil {
+			return value, true
+		}
 		return str, true
 	case jsonparser.Array, jsonparser.Boolean, jsonparser.Null, jsonparser.Number, jsonparser.Object, jsonparser.Unknown:
 		// if a value exists, return it as is. A byte is a byte is a byte. The replacer handles them just fine.

@@ -20,6 +20,7 @@ import (
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/logging"
 	"go.uber.org/zap"
+	"go.uber.org/zap/buffer"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -375,6 +376,46 @@ func TestClone(t *testing.T) {
 	if got, want := origBuf.String(), "? line1\nline2 ?\n"; got != want {
 		t.Fatalf("orig output = %q, want %q", got, want)
 	}
+}
+
+func TestGetValueParseStringFallback(t *testing.T) {
+	pool := buffer.NewPool()
+
+	t.Run("malformed escape falls back to raw value", func(t *testing.T) {
+		buf := pool.Get()
+		defer buf.Free()
+		buf.AppendString(`{"val":"bad\u12"}`)
+
+		val, found := getValue(buf, "val", true)
+		if !found {
+			t.Fatalf("expected key to be found")
+		}
+		raw, ok := val.([]byte)
+		if !ok {
+			t.Fatalf("expected []byte fallback on ParseString error, got %T (%v)", val, val)
+		}
+		if got, want := string(raw), `bad\u12`; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("valid escape is unescaped", func(t *testing.T) {
+		buf := pool.Get()
+		defer buf.Free()
+		buf.AppendString(`{"val":"a\nb"}`)
+
+		val, found := getValue(buf, "val", true)
+		if !found {
+			t.Fatalf("expected key to be found")
+		}
+		str, ok := val.(string)
+		if !ok {
+			t.Fatalf("expected string, got %T (%v)", val, val)
+		}
+		if got, want := str, "a\nb"; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
 }
 
 func BenchmarkEncodeEntry(b *testing.B) {
