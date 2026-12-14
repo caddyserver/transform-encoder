@@ -280,6 +280,38 @@ func TestEncodeEntry(t *testing.T) {
 			},
 			expectedLogString: "hello\n",
 		},
+		{
+			name: "encode entry: unescape_strings preserves literal backslash-quote in value",
+			se: TransformEncoder{
+				Template:        "{val}",
+				UnescapeStrings: true,
+			},
+			fields: []zapcore.Field{
+				zap.String("val", `literal \" quote`),
+			},
+			expectedLogString: `literal \" quote` + "\n",
+		},
+		{
+			name: "encode entry: literal backslash-quote in template is preserved",
+			se: TransformEncoder{
+				Template: `msg=\"{msg}\"`,
+			},
+			entry: zapcore.Entry{
+				Message: "hello",
+			},
+			expectedLogString: `msg=\"hello\"` + "\n",
+		},
+		{
+			name: "encode entry: no unescape keeps quotes escaped consistently with other escapes",
+			se: TransformEncoder{
+				Template:        "{val}",
+				UnescapeStrings: false,
+			},
+			fields: []zapcore.Field{
+				zap.String("val", "say \"hi\"\nbye"),
+			},
+			expectedLogString: `say \"hi\"\nbye` + "\n",
+		},
 	}
 
 	for _, tt := range tests {

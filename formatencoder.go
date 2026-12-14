@@ -134,8 +134,7 @@ func (se TransformEncoder) EncodeEntry(ent zapcore.Entry, fields []zapcore.Field
 	// The content has served its purpose. It's time for it to go to repurpose the buffer.
 	buf.Reset()
 
-	// Unescape escaped quotes
-	buf.AppendString(strings.Replace(out, `\"`, `"`, -1))
+	buf.AppendString(out)
 	if !strings.HasSuffix(out, "\n") {
 		buf.AppendByte('\n')
 	}
