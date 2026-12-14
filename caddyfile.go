@@ -55,7 +55,7 @@ func (se *TransformEncoder) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 				d.Delete()
 				se.UnescapeStrings = true
 			default:
-				d.RemainingArgs() //consume line without getting values
+				d.RemainingArgs() // consume line without getting values
 			}
 		}
 	}

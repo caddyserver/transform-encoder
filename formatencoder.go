@@ -19,11 +19,12 @@ import (
 	"strings"
 
 	"github.com/buger/jsonparser"
+	"go.uber.org/zap/buffer"
+	"go.uber.org/zap/zapcore"
+
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
 	"github.com/caddyserver/caddy/v2/modules/logging"
-	"go.uber.org/zap/buffer"
-	"go.uber.org/zap/zapcore"
 )
 
 func init() {
