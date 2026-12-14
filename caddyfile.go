@@ -42,10 +42,11 @@ func (se *TransformEncoder) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 		for nesting := d.Nesting(); d.NextBlock(nesting); {
 			switch d.Val() {
 			case "placeholder":
-				d.AllArgs(&se.Placeholder)
-				// delete the `placeholder` token and the value, and reset the cursor
-				d.Delete()
-				d.Delete()
+				if !d.AllArgs(&se.Placeholder) {
+					return d.ArgErr()
+				}
+				// delete the `placeholder` token and its value
+				d.DeleteN(2)
 			case "unescape_strings":
 				if d.NextArg() {
 					return d.ArgErr()

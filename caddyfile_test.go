@@ -285,6 +285,43 @@ func TestUnmarshalCaddyfile(t *testing.T) {
 			},
 			wantErr: false,
 		},
+		{
+			name: "transform: placeholder missing argument",
+			args: args{
+				d: caddyfile.NewTestDispenser(`transform "{obj1>obj2>[0]}" {
+					placeholder
+				}`),
+			},
+			wantErr: true,
+		},
+		{
+			name: "transform: placeholder missing argument before other property",
+			args: args{
+				d: caddyfile.NewTestDispenser(`transform "{obj1>obj2>[0]}" {
+					placeholder
+					time_local
+				}`),
+			},
+			wantErr: true,
+		},
+		{
+			name: "transform: placeholder too many arguments",
+			args: args{
+				d: caddyfile.NewTestDispenser(`transform "{obj1>obj2>[0]}" {
+					placeholder | extra
+				}`),
+			},
+			wantErr: true,
+		},
+		{
+			name: "transform: unescape_strings unexpected argument",
+			args: args{
+				d: caddyfile.NewTestDispenser(`transform "{obj1>obj2>[0]}" {
+					unescape_strings true
+				}`),
+			},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -293,6 +330,9 @@ func TestUnmarshalCaddyfile(t *testing.T) {
 			}
 			if err := se.UnmarshalCaddyfile(tt.args.d); (err != nil) != tt.wantErr {
 				t.Fatalf("TransformEncoder.UnmarshalCaddyfile() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
 			}
 			if se.Template != tt.fields.Template || se.Placeholder != tt.fields.Placeholder || se.UnescapeStrings != tt.fields.UnescapeStrings || !reflect.DeepEqual(se.LogEncoderConfig, tt.fields.LogEncoderConfig) {
 				t.Fatalf("Unexpected marshalling error: expected = %+v, received: %+v", tt.fields, *se)
