@@ -40,64 +40,6 @@ func TestUnmarshalCaddyfile(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-		// old name
-		{
-			name: "formatted: no args",
-			fields: fields{
-				Template: commonLogFormat,
-			},
-			args: args{
-				d: caddyfile.NewTestDispenser(`formatted`),
-			},
-			wantErr: false,
-		},
-		{
-			name: "formatted: single argument",
-			fields: fields{
-				Template: "{obj1>obj2>[0]}",
-			},
-			args: args{
-				d: caddyfile.NewTestDispenser(`formatted "{obj1>obj2>[0]}"`),
-			},
-			wantErr: false,
-		},
-		{
-			name: "formatted: multiple argument",
-			fields: fields{
-				Template: "{obj1>obj2>[0]} - {obj3>[2]}",
-			},
-			args: args{
-				d: caddyfile.NewTestDispenser(`formatted {obj1>obj2>[0]} - {obj3>[2]}`),
-			},
-			wantErr: false,
-		},
-		{
-			name: "formatted: not template but given placeholder",
-			fields: fields{
-				Template:    commonLogFormat,
-				Placeholder: "|",
-			},
-			args: args{
-				d: caddyfile.NewTestDispenser(`formatted {
-					placeholder |
-				}`),
-			},
-			wantErr: false,
-		},
-		{
-			name: "formatted: given template and given placeholder",
-			fields: fields{
-				Template:    "{obj1>obj2>[0]}",
-				Placeholder: "|",
-			},
-			args: args{
-				d: caddyfile.NewTestDispenser(`formatted "{obj1>obj2>[0]}" {
-					placeholder |
-				}`),
-			},
-			wantErr: false,
-		},
-		// new name
 		{
 			name: "transform: no args",
 			fields: fields{

@@ -23,6 +23,15 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
+func TestModuleRegistration(t *testing.T) {
+	if _, err := caddy.GetModule("caddy.logging.encoders.transform"); err != nil {
+		t.Fatalf("expected transform encoder module to be registered, got error: %v", err)
+	}
+	if _, err := caddy.GetModule("caddy.logging.encoders.formatted"); err == nil {
+		t.Fatalf("expected deprecated formatted encoder module not to be registered")
+	}
+}
+
 func TestEncodeEntry(t *testing.T) {
 	tests := []struct {
 		name              string

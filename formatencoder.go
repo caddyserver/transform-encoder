@@ -27,7 +27,6 @@ import (
 
 func init() {
 	caddy.RegisterModule(TransformEncoder{})
-	caddy.RegisterModule(compat{})
 }
 
 const (
@@ -38,23 +37,6 @@ const (
 
 	commonLogFormatShortcut = `{common_log}`
 )
-
-// FormattedEncoder alias is kept for backward compatibility
-type FormattedEncoder = TransformEncoder
-type compat struct {
-	TransformEncoder
-}
-
-func (we compat) CaddyModule() caddy.ModuleInfo {
-	return caddy.ModuleInfo{
-		ID: "caddy.logging.encoders.formatted",
-		New: func() caddy.Module {
-			return &TransformEncoder{
-				Encoder: new(logging.JSONEncoder),
-			}
-		},
-	}
-}
 
 // TransformEncoder allows the user to provide custom template for log prints. The
 // encoder builds atop the json encoder, thus it follows its message structure. The placeholders
