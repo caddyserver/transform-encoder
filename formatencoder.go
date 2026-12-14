@@ -55,7 +55,7 @@ type TransformEncoder struct {
 	Template string `json:"template,omitempty"`
 
 	// Placeholder is the fallback string substituted when a template placeholder
-	// cannot be resolved or is empty. Defaults to "-".
+	// cannot be resolved, is empty, or is JSON null. Defaults to "-".
 	Placeholder string `json:"placeholder,omitempty"`
 
 	// UnescapeStrings, if true, unescapes JSON escape sequences (such as `\n`
@@ -163,7 +163,7 @@ func getValue(buf *buffer.Buffer, key string, unescapeStrings bool) (interface{}
 		return nil, false
 	}
 	switch dataType {
-	case jsonparser.NotExist:
+	case jsonparser.NotExist, jsonparser.Null:
 		return nil, false
 	case jsonparser.String:
 		if !unescapeStrings {
@@ -174,7 +174,7 @@ func getValue(buf *buffer.Buffer, key string, unescapeStrings bool) (interface{}
 			return value, true
 		}
 		return str, true
-	case jsonparser.Array, jsonparser.Boolean, jsonparser.Null, jsonparser.Number, jsonparser.Object, jsonparser.Unknown:
+	case jsonparser.Array, jsonparser.Boolean, jsonparser.Number, jsonparser.Object, jsonparser.Unknown:
 		// if a value exists, return it as is. A byte is a byte is a byte. The replacer handles them just fine.
 		return value, true
 	default:

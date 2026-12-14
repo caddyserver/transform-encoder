@@ -40,7 +40,7 @@ log {
 }
 ```
 
-- `placeholder` sets the fallback string emitted when a placeholder resolves to no value (defaults to `-`).
+- `placeholder` sets the fallback string emitted when a placeholder resolves to no value, an empty string, or JSON `null` (defaults to `-`).
 - `unescape_strings` (`"unescape_strings": true` in JSON) unescapes JSON string escape sequences (such as `\n` and `\t`) in extracted string values. **Caution:** enabling this when logging untrusted request data (e.g., headers or URIs) allows raw newlines to be written to logs, which can enable log injection/forging.
 
 The syntax of `template` is defined by the package [github.com/buger/jsonparser](https://github.com/buger/jsonparser).
@@ -95,7 +95,7 @@ format transform `{request>headers>X-Forwarded-For>[0]:request>remote_ip} - {use
 }
 ```
 
-The character `:` acts as an indicator for an alternative value if the preceding key is not set.
+The character `:` acts as an indicator for an alternative value if the preceding key is not set, empty, or `null`.
 
 For example, `{request>headers>X-Forwarded-For>[0]:request>remote_ip}` means that if `X-Forwarded-For` first array value is not empty use that otherwise fallback on `remote_ip`.
 

@@ -248,7 +248,41 @@ func TestEncodeEntry(t *testing.T) {
 				})),
 				zap.Strings("arr", []string{"a", "b"}),
 			},
-			expectedLogString: `200 1.5 true null {"k":"v"} ["a","b"]` + "\n",
+			expectedLogString: `200 1.5 true - {"k":"v"} ["a","b"]` + "\n",
+		},
+		{
+			name: "encode entry: null value falls back in fallback chain",
+			se: TransformEncoder{
+				Template: "{a:b}",
+			},
+			fields: []zapcore.Field{
+				zap.Reflect("a", nil),
+				zap.String("b", "fallback"),
+			},
+			expectedLogString: "fallback\n",
+		},
+		{
+			name: "encode entry: all null values in fallback chain use placeholder",
+			se: TransformEncoder{
+				Template:    "{a:b}",
+				Placeholder: "none",
+			},
+			fields: []zapcore.Field{
+				zap.Reflect("a", nil),
+				zap.Reflect("b", nil),
+			},
+			expectedLogString: "none\n",
+		},
+		{
+			name: "encode entry: string literal null is not treated as JSON null",
+			se: TransformEncoder{
+				Template: "{a:b}",
+			},
+			fields: []zapcore.Field{
+				zap.String("a", "null"),
+				zap.String("b", "fallback"),
+			},
+			expectedLogString: "null\n",
 		},
 		{
 			name: "encode entry: multi-step fallback chain picks first non-empty",
