@@ -39,6 +39,18 @@ const (
 	commonLogFormatShortcut = `{common_log}`
 )
 
+var (
+	bufferPool      = buffer.NewPool()
+	defaultReplacer = caddy.NewReplacer()
+)
+
+// templatePart is either a literal string chunk (when paths is empty)
+// or a placeholder with one or more pre-split fallback JSON paths.
+type templatePart struct {
+	literal string
+	paths   [][]string
+}
+
 // TransformEncoder formats log entries using a user-supplied template. It builds
 // atop Caddy's JSON log encoder, so template placeholders map directly to the keys
 // and nested structure of the JSON log entry.
@@ -64,6 +76,8 @@ type TransformEncoder struct {
 	// Caution: enabling this on untrusted request data may allow raw newlines
 	// in log output (log injection).
 	UnescapeStrings bool `json:"unescape_strings,omitempty"`
+
+	parts []templatePart
 }
 
 func (TransformEncoder) CaddyModule() caddy.ModuleInfo {
@@ -91,6 +105,7 @@ func (se *TransformEncoder) Provision(ctx caddy.Context) error {
 	if se.Placeholder == "" {
 		se.Placeholder = commonLogEmptyValue
 	}
+	se.parts = compileTemplate(se.Template)
 	se.Encoder = zapcore.NewJSONEncoder(se.ZapcoreEncoderConfig())
 	return nil
 }
@@ -107,80 +122,134 @@ func (se TransformEncoder) Clone() zapcore.Encoder {
 		Template:         se.Template,
 		Placeholder:      se.Placeholder,
 		UnescapeStrings:  se.UnescapeStrings,
+		parts:            se.parts,
 	}
 }
 
 // EncodeEntry partially implements the zapcore.Encoder interface.
 func (se TransformEncoder) EncodeEntry(ent zapcore.Entry, fields []zapcore.Field) (*buffer.Buffer, error) {
-	repl := caddy.NewReplacer()
 	buf, err := se.Encoder.EncodeEntry(ent, fields)
 	if err != nil {
 		return buf, err
 	}
-	repl.Map(func(key string) (interface{}, bool) {
-		head, rest, hasMore := nextFallback(key)
-		if !hasMore {
-			return getValue(buf, head, se.UnescapeStrings)
-		}
-		for {
-			val, found := getValue(buf, head, se.UnescapeStrings)
-			if found && !isEmpty(val) {
-				return val, found
-			}
-			if !hasMore {
-				return nil, false
-			}
-			head, rest, hasMore = nextFallback(rest)
-		}
-	})
+	defer buf.Free()
 
-	out := repl.ReplaceAll(se.Template, se.Placeholder)
-	// The buffer is only used to find the values of placeholders.
-	// The content has served its purpose. It's time for it to go to repurpose the buffer.
-	buf.Reset()
-
-	buf.AppendString(out)
-	if !strings.HasSuffix(out, "\n") {
-		buf.AppendByte('\n')
+	jsonBytes := buf.Bytes()
+	out := bufferPool.Get()
+	for _, part := range se.parts {
+		if len(part.paths) == 0 {
+			out.AppendString(part.literal)
+			continue
+		}
+		written := false
+		for _, path := range part.paths {
+			if appendValue(out, jsonBytes, path, se.UnescapeStrings) {
+				written = true
+				break
+			}
+			if len(path) == 1 {
+				if val, ok := defaultReplacer.GetString(path[0]); ok && val != "" {
+					out.AppendString(val)
+					written = true
+					break
+				}
+			}
+		}
+		if !written {
+			out.AppendString(se.Placeholder)
+		}
 	}
-	return buf, err
+
+	if out.Len() == 0 || out.Bytes()[out.Len()-1] != '\n' {
+		out.AppendByte('\n')
+	}
+	return out, nil
 }
 
-func isEmpty(val interface{}) bool {
-	switch v := val.(type) {
-	case []byte:
-		return len(v) == 0
-	case string:
-		return len(v) == 0
-	default:
-		return val == nil
-	}
-}
-
-func getValue(buf *buffer.Buffer, key string, unescapeStrings bool) (interface{}, bool) {
-	path := parsePath(key)
-	value, dataType, _, err := jsonparser.Get(buf.Bytes(), path...)
+func appendValue(dst *buffer.Buffer, data []byte, path []string, unescapeStrings bool) bool {
+	value, dataType, _, err := jsonparser.Get(data, path...)
 	if err != nil {
-		return nil, false
+		return false
 	}
 	switch dataType {
 	case jsonparser.NotExist, jsonparser.Null:
-		return nil, false
+		return false
 	case jsonparser.String:
+		if len(value) == 0 {
+			return false
+		}
 		if !unescapeStrings {
-			return value, true
+			_, _ = dst.Write(value)
+			return true
 		}
 		str, err := jsonparser.ParseString(value)
 		if err != nil {
-			return value, true
+			_, _ = dst.Write(value)
+			return true
 		}
-		return str, true
+		if len(str) == 0 {
+			return false
+		}
+		dst.AppendString(str)
+		return true
 	case jsonparser.Array, jsonparser.Boolean, jsonparser.Number, jsonparser.Object, jsonparser.Unknown:
-		// if a value exists, return it as is. A byte is a byte is a byte. The replacer handles them just fine.
-		return value, true
+		if len(value) == 0 {
+			return false
+		}
+		_, _ = dst.Write(value)
+		return true
 	default:
-		return nil, false
+		return false
 	}
+}
+
+func compileTemplate(tmpl string) []templatePart {
+	var parts []templatePart
+	var lit strings.Builder
+
+	for i := 0; i < len(tmpl); i++ {
+		if tmpl[i] == '\\' && i+1 < len(tmpl) && (tmpl[i+1] == '{' || tmpl[i+1] == '}') {
+			lit.WriteByte(tmpl[i+1])
+			i++
+			continue
+		}
+		if tmpl[i] == '{' {
+			end := -1
+			for j := i + 1; j < len(tmpl); j++ {
+				if tmpl[j] == '}' && tmpl[j-1] != '\\' {
+					end = j
+					break
+				}
+			}
+			if end != -1 {
+				if lit.Len() > 0 {
+					parts = append(parts, templatePart{literal: lit.String()})
+					lit.Reset()
+				}
+				parts = append(parts, templatePart{paths: parseFallbackPaths(tmpl[i+1 : end])})
+				i = end
+				continue
+			}
+		}
+		lit.WriteByte(tmpl[i])
+	}
+	if lit.Len() > 0 {
+		parts = append(parts, templatePart{literal: lit.String()})
+	}
+	return parts
+}
+
+func parseFallbackPaths(key string) [][]string {
+	var paths [][]string
+	head, rest, hasMore := nextFallback(key)
+	for {
+		paths = append(paths, parsePath(head))
+		if !hasMore {
+			break
+		}
+		head, rest, hasMore = nextFallback(rest)
+	}
+	return paths
 }
 
 func nextFallback(s string) (head, rest string, hasMore bool) {

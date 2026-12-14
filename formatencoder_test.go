@@ -16,6 +16,7 @@ package transformencoder
 
 import (
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/caddyserver/caddy/v2"
@@ -425,6 +426,36 @@ func TestEncodeEntry(t *testing.T) {
 			},
 			expectedLogString: "literal\n",
 		},
+		{
+			name: "encode entry: escaped braces in template",
+			se: TransformEncoder{
+				Template: `\{literal\} {msg}`,
+			},
+			entry: zapcore.Entry{
+				Message: "hello",
+			},
+			expectedLogString: "{literal} hello\n",
+		},
+		{
+			name: "encode entry: unclosed brace emitted literally",
+			se: TransformEncoder{
+				Template: `{msg} {unclosed`,
+			},
+			entry: zapcore.Entry{
+				Message: "hello",
+			},
+			expectedLogString: "hello {unclosed\n",
+		},
+		{
+			name: "encode entry: caddy replacer global placeholder",
+			se: TransformEncoder{
+				Template: `{system.os} {msg}`,
+			},
+			entry: zapcore.Entry{
+				Message: "ok",
+			},
+			expectedLogString: runtime.GOOS + " ok\n",
+		},
 	}
 
 	for _, tt := range tests {
@@ -446,6 +477,28 @@ func TestEncodeEntry(t *testing.T) {
 			}
 
 		})
+	}
+}
+
+func TestEncodeEntryReplacerEnv(t *testing.T) {
+	t.Setenv("TRANSFORM_ENCODER_TEST_VAR", "from-env")
+
+	se := &TransformEncoder{
+		Template:    `{env.TRANSFORM_ENCODER_TEST_VAR} {missing:env.TRANSFORM_ENCODER_TEST_VAR} {env.TRANSFORM_ENCODER_UNSET_VAR}`,
+		Placeholder: "-",
+	}
+	if err := se.Provision(caddy.Context{}); err != nil {
+		t.Fatalf("Provision() error = %v", err)
+	}
+
+	buf, err := se.EncodeEntry(zapcore.Entry{}, nil)
+	if err != nil {
+		t.Fatalf("EncodeEntry() error = %v", err)
+	}
+	defer buf.Free()
+
+	if got, want := buf.String(), "from-env from-env -\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
@@ -490,41 +543,29 @@ func TestClone(t *testing.T) {
 	}
 }
 
-func TestGetValueParseStringFallback(t *testing.T) {
+func TestAppendValueParseStringFallback(t *testing.T) {
 	pool := buffer.NewPool()
 
 	t.Run("malformed escape falls back to raw value", func(t *testing.T) {
-		buf := pool.Get()
-		defer buf.Free()
-		buf.AppendString(`{"val":"bad\u12"}`)
+		dst := pool.Get()
+		defer dst.Free()
 
-		val, found := getValue(buf, "val", true)
-		if !found {
+		if !appendValue(dst, []byte(`{"val":"bad\u12"}`), []string{"val"}, true) {
 			t.Fatalf("expected key to be found")
 		}
-		raw, ok := val.([]byte)
-		if !ok {
-			t.Fatalf("expected []byte fallback on ParseString error, got %T (%v)", val, val)
-		}
-		if got, want := string(raw), `bad\u12`; got != want {
+		if got, want := dst.String(), `bad\u12`; got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 	})
 
 	t.Run("valid escape is unescaped", func(t *testing.T) {
-		buf := pool.Get()
-		defer buf.Free()
-		buf.AppendString(`{"val":"a\nb"}`)
+		dst := pool.Get()
+		defer dst.Free()
 
-		val, found := getValue(buf, "val", true)
-		if !found {
+		if !appendValue(dst, []byte(`{"val":"a\nb"}`), []string{"val"}, true) {
 			t.Fatalf("expected key to be found")
 		}
-		str, ok := val.(string)
-		if !ok {
-			t.Fatalf("expected string, got %T (%v)", val, val)
-		}
-		if got, want := str, "a\nb"; got != want {
+		if got, want := dst.String(), "a\nb"; got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 	})
