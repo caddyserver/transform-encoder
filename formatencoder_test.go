@@ -197,6 +197,89 @@ func TestEncodeEntry(t *testing.T) {
 			},
 			expectedLogString: "10.0.0.1\n",
 		},
+		{
+			name: "encode entry: array indexing",
+			se: TransformEncoder{
+				Template: "{request>headers>User-Agent>[0]} {request>headers>User-Agent>[1]}",
+			},
+			fields: []zapcore.Field{
+				zap.Object("request", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					return enc.AddObject("headers", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+						return enc.AddArray("User-Agent", zapcore.ArrayMarshalerFunc(func(arr zapcore.ArrayEncoder) error {
+							arr.AppendString("curl/8.0")
+							arr.AppendString("extra-agent")
+							return nil
+						}))
+					}))
+				})),
+			},
+			expectedLogString: "curl/8.0 extra-agent\n",
+		},
+		{
+			name: "encode entry: missing fields use default placeholder",
+			se: TransformEncoder{
+				Template: "{missing} {request>headers>Referer>[0]}",
+			},
+			expectedLogString: "- -\n",
+		},
+		{
+			name: "encode entry: missing fields use custom placeholder",
+			se: TransformEncoder{
+				Template:    "{missing} {also_missing}",
+				Placeholder: "|",
+			},
+			expectedLogString: "| |\n",
+		},
+		{
+			name: "encode entry: non-string JSON types",
+			se: TransformEncoder{
+				Template: "{num} {flt} {ok} {nil_val} {obj} {arr}",
+			},
+			fields: []zapcore.Field{
+				zap.Int("num", 200),
+				zap.Float64("flt", 1.5),
+				zap.Bool("ok", true),
+				zap.Reflect("nil_val", nil),
+				zap.Object("obj", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+					enc.AddString("k", "v")
+					return nil
+				})),
+				zap.Strings("arr", []string{"a", "b"}),
+			},
+			expectedLogString: `200 1.5 true null {"k":"v"} ["a","b"]` + "\n",
+		},
+		{
+			name: "encode entry: multi-step fallback chain picks first non-empty",
+			se: TransformEncoder{
+				Template: "{a:b:c}",
+			},
+			fields: []zapcore.Field{
+				zap.String("b", ""),
+				zap.String("c", "third"),
+			},
+			expectedLogString: "third\n",
+		},
+		{
+			name: "encode entry: multi-step fallback chain uses placeholder when all missing",
+			se: TransformEncoder{
+				Template:    "{a:b:c}",
+				Placeholder: "none",
+			},
+			fields: []zapcore.Field{
+				zap.String("a", ""),
+			},
+			expectedLogString: "none\n",
+		},
+		{
+			name: "encode entry: template with trailing newline does not duplicate newline",
+			se: TransformEncoder{
+				Template: "{msg}\n",
+			},
+			entry: zapcore.Entry{
+				Message: "hello",
+			},
+			expectedLogString: "hello\n",
+		},
 	}
 
 	for _, tt := range tests {
@@ -218,5 +301,82 @@ func TestEncodeEntry(t *testing.T) {
 			}
 
 		})
+	}
+}
+
+func TestClone(t *testing.T) {
+	orig := &TransformEncoder{
+		Template:        "{component} {msg} {extra}",
+		Placeholder:     "?",
+		UnescapeStrings: true,
+	}
+	if err := orig.Provision(caddy.Context{}); err != nil {
+		t.Fatalf("Provision() error = %v", err)
+	}
+
+	cloned := orig.Clone()
+	te, ok := cloned.(TransformEncoder)
+	if !ok {
+		t.Fatalf("Clone() returned %T, want TransformEncoder", cloned)
+	}
+	if te.Template != orig.Template || te.Placeholder != orig.Placeholder || te.UnescapeStrings != orig.UnescapeStrings {
+		t.Fatalf("Clone() did not preserve configuration: got %+v, want %+v", te, *orig)
+	}
+
+	// Simulate zap's With() by adding a field to the cloned encoder only.
+	cloned.AddString("component", "http")
+
+	entry := zapcore.Entry{Message: "line1\nline2"}
+
+	clonedBuf, err := cloned.EncodeEntry(entry, nil)
+	if err != nil {
+		t.Fatalf("cloned.EncodeEntry() error = %v", err)
+	}
+	if got, want := clonedBuf.String(), "http line1\nline2 ?\n"; got != want {
+		t.Fatalf("cloned output = %q, want %q", got, want)
+	}
+
+	origBuf, err := orig.EncodeEntry(entry, nil)
+	if err != nil {
+		t.Fatalf("orig.EncodeEntry() error = %v", err)
+	}
+	if got, want := origBuf.String(), "? line1\nline2 ?\n"; got != want {
+		t.Fatalf("orig output = %q, want %q", got, want)
+	}
+}
+
+func BenchmarkEncodeEntry(b *testing.B) {
+	se := &TransformEncoder{
+		Template: commonLogFormatShortcut,
+	}
+	if err := se.Provision(caddy.Context{}); err != nil {
+		b.Fatalf("Provision() error = %v", err)
+	}
+
+	entry := zapcore.Entry{
+		Message: "handled request",
+	}
+	fields := []zapcore.Field{
+		zap.Object("request", zapcore.ObjectMarshalerFunc(func(enc zapcore.ObjectEncoder) error {
+			enc.AddString("client_ip", "203.0.113.10")
+			enc.AddString("remote_ip", "10.0.0.1")
+			enc.AddString("method", "GET")
+			enc.AddString("uri", "/index.html")
+			enc.AddString("proto", "HTTP/2.0")
+			return nil
+		})),
+		zap.String("user_id", "alice"),
+		zap.Int("status", 200),
+		zap.Int("size", 1024),
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		buf, err := se.EncodeEntry(entry, fields)
+		if err != nil {
+			b.Fatalf("EncodeEntry() error = %v", err)
+		}
+		buf.Free()
 	}
 }
