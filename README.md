@@ -1,15 +1,16 @@
 Transform Encoder Module for Caddy's Logger
 ===============================================
 
-This module adds logging encoder named `transform`. The module accepts a `template` with the placeholders are surrounded
-by
-braces `{}` and filled by values extracted from the stucture of the JSON log encoder. The JSON configuration looks like
+This module adds a logging encoder named `transform`. The module accepts a `template` where placeholders are surrounded
+by braces `{}` and filled by values extracted from the structure of the JSON log encoder. The JSON configuration looks like
 this:
 
 ```json
 {
   "encoder": "transform",
-  "template": "{...}"
+  "template": "{...}",
+  "placeholder": "-",
+  "unescape_strings": false
 }
 ```
 
@@ -26,8 +27,8 @@ The nesting is traversed using `>`. For example, to print the `uri` field, the t
   }
 ```
 
-The Caddyfile configuration accepts the template immediately following the encoder name, and can be ommitted to assume
-Apache Common Log Format. The body of the block accepts the custom `placeholder` property in addition to all the properties listed within the [format modules section](https://caddyserver.com/docs/caddyfile/directives/log#format-modules).
+The Caddyfile configuration accepts the template immediately following the encoder name, and can be omitted to assume
+Apache Common Log Format. The body of the block accepts the custom `placeholder` and `unescape_strings` properties in addition to all the properties listed within the [format modules section](https://caddyserver.com/docs/caddyfile/directives/log#format-modules).
 
 ```caddyfile
 log {
@@ -38,6 +39,9 @@ log {
 	}
 }
 ```
+
+- `placeholder` sets the fallback string emitted when a placeholder resolves to no value (defaults to `-`).
+- `unescape_strings` (`"unescape_strings": true` in JSON) unescapes JSON string escape sequences (such as `\n` and `\t`) in extracted string values. **Caution:** enabling this when logging untrusted request data (e.g., headers or URIs) allows raw newlines to be written to logs, which can enable log injection/forging.
 
 The syntax of `template` is defined by the package [github.com/buger/jsonparser](https://github.com/buger/jsonparser).
 Objects are traversed using the key name. Arrays can be traversed by using the format `[index]`, as in `[0]`. For
@@ -84,7 +88,7 @@ format transform `{request>headers>X-Forwarded-For>[0]:request>remote_ip} - {use
 }
 ```
 
-The character `:` act as indicator for alternative value if the preceding key is not set.
+The character `:` acts as an indicator for an alternative value if the preceding key is not set.
 
 For example, `{request>headers>X-Forwarded-For>[0]:request>remote_ip}` means that if `X-Forwarded-For` first array value is not empty use that otherwise fallback on `remote_ip`.
 

@@ -23,7 +23,8 @@ import (
 // UnmarshalCaddyfile sets up the module from Caddyfile tokens. Syntax:
 //
 //	transform [<template>] [{
-//	     placeholder	[<placeholder>]
+//	     placeholder [<placeholder>]
+//	     unescape_strings
 //	}]
 //
 // If the value of "template" is omitted, Common Log Format is assumed.

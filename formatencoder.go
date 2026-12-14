@@ -38,15 +38,29 @@ const (
 	commonLogFormatShortcut = `{common_log}`
 )
 
-// TransformEncoder allows the user to provide custom template for log prints. The
-// encoder builds atop the json encoder, thus it follows its message structure. The placeholders
-// are namespaced by the name of the app logging the message.
+// TransformEncoder formats log entries using a user-supplied template. It builds
+// atop Caddy's JSON log encoder, so template placeholders map directly to the keys
+// and nested structure of the JSON log entry.
 type TransformEncoder struct {
 	logging.LogEncoderConfig
 	zapcore.Encoder `json:"-"`
-	Template        string `json:"template,omitempty"`
-	Placeholder     string `json:"placeholder,omitempty"`
-	UnescapeStrings bool   `json:"unescape_strings,omitempty"`
+
+	// Template is the log output format string. Placeholders are enclosed in
+	// `{}` and reference fields from the underlying JSON log entry using `>`
+	// for nested object/array traversal (e.g., `{request>headers>User-Agent>[0]}`)
+	// and `:` for fallback chains (e.g., `{request>client_ip:request>remote_ip}`).
+	// The special value `{common_log}` expands to the Apache Common Log Format.
+	Template string `json:"template,omitempty"`
+
+	// Placeholder is the fallback string substituted when a template placeholder
+	// cannot be resolved or is empty. Defaults to "-".
+	Placeholder string `json:"placeholder,omitempty"`
+
+	// UnescapeStrings, if true, unescapes JSON escape sequences (such as `\n`
+	// and `\t`) in extracted string values before writing to the log output.
+	// Caution: enabling this on untrusted request data may allow raw newlines
+	// in log output (log injection).
+	UnescapeStrings bool `json:"unescape_strings,omitempty"`
 }
 
 func (TransformEncoder) CaddyModule() caddy.ModuleInfo {
