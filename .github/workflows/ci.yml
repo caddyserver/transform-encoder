@@ -60,15 +60,10 @@ jobs:
         # Calculate the short SHA1 hash of the git commit
         echo "short_sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
-    - name: Get dependencies
+    - name: Vet
       run: |
-        go get -v -t -d ./...
+        go vet ./...
 
-    # Commented bits below were useful to allow the job to continue
-    # even if the tests fail, so we can publish the report separately
-    # For info about set-output, see https://stackoverflow.com/questions/57850553/github-actions-check-steps-status
     - name: Run tests
-      # id: step_test
-      # continue-on-error: true
       run: |
         go test -v -short -race ./...
