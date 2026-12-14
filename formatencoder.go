@@ -20,6 +20,7 @@ import (
 
 	"github.com/buger/jsonparser"
 	"github.com/caddyserver/caddy/v2"
+	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
 	"github.com/caddyserver/caddy/v2/modules/logging"
 	"go.uber.org/zap/buffer"
 	"go.uber.org/zap/zapcore"
@@ -223,4 +224,10 @@ func isEscapableKeyChar(c byte) bool {
 	return c == ':' || c == '>' || c == '\\'
 }
 
-var _ caddy.Module = (*TransformEncoder)(nil)
+// Interface guards
+var (
+	_ caddy.Module          = (*TransformEncoder)(nil)
+	_ caddy.Provisioner     = (*TransformEncoder)(nil)
+	_ caddyfile.Unmarshaler = (*TransformEncoder)(nil)
+	_ zapcore.Encoder       = (*TransformEncoder)(nil)
+)
